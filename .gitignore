@@ -1,8 +1,11 @@
-__pycache__/
 *.pyc
-*.pyo
 *.pyd
+*.pyo
+.DS_Store
 .Python
-env/
-venv/
+.git_bad_*/
 .venv/
+__pycache__/
+env/
+git.py
+venv/
