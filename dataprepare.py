@@ -310,16 +310,38 @@ def main():
         log(str(e))
         sys.exit(1)
 
+    # --- (1. 新增：计算后半部分的起始索引) ---
+    n_total_windows = len(windows)
+    # 整数除法，例如 101 // 2 = 50。我们将保留 [50:]，即 51 个窗口
+    start_idx = n_total_windows // 2
+
+    if start_idx == 0 and n_total_windows > 0:
+        log(f"[INFO] 窗口总数 ({n_total_windows}) 太少，无法取半，将保留所有窗口。")
+        windows_to_save = windows
+        file_suffix = ""  # 文件名不加后缀
+    elif n_total_windows == 0:
+        log("[WARN] 没有生成任何窗口，无法保存。")
+        sys.exit(1)
+    else:
+        # --- (2. 修改：只保留后半部分) ---
+        windows_to_save = windows[start_idx:]
+        log(f"[INFO] 已截取: 原有 {n_total_windows} 个窗口, 只保留后半部分 {len(windows_to_save)} 个 (从索引 {start_idx} 开始)")
+        file_suffix = "_LatterHalf"  # 文件名后缀
+    # --- 修改结束 ---
+
     # --- 保存 ---
     save_dir = os.path.abspath(cfg.DATA_SAVE)
     os.makedirs(save_dir, exist_ok=True)
 
     data_name = os.path.basename(os.path.abspath(cfg.DATA_DIR)) or "data"
     col_name_for_file = sanitize_filename(chosen_col_name or cfg.TARGET_COLUMN)
-    file_name = f"{sanitize_filename(data_name)}__{col_name_for_file}.npy"
+
+    # --- (3. 修改：文件名中添加后缀) ---
+    file_name = f"{sanitize_filename(data_name)}__{col_name_for_file}{file_suffix}.npy"
     out_npy = os.path.join(save_dir, file_name)
 
-    np.save(out_npy, windows)
+    # --- (4. 修改：保存截取后的数组) ---
+    np.save(out_npy, windows_to_save)
     log(f"[SAVE] 已保存到：{out_npy}")
     log("[DONE]")
 

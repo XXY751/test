@@ -19,6 +19,8 @@ import torch.optim as optim
 from torch.utils.data import TensorDataset, DataLoader
 from typing import Optional, Dict, Any, List, Tuple
 
+# (DDP 导入已移除)
+
 import sklearn
 from packaging import version
 
@@ -27,6 +29,8 @@ try:
     from threadpoolctl import threadpool_limits
 except Exception:
     from contextlib import contextmanager
+
+
     @contextmanager
     def threadpool_limits(limits=None):
         yield
@@ -50,6 +54,7 @@ from sklearn.metrics import (
 # 可选：UMAP
 try:
     import umap
+
     HAS_UMAP = True
 except Exception:
     HAS_UMAP = False
@@ -59,6 +64,7 @@ from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import Matern, WhiteKernel, ConstantKernel
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator  # 用于控制横轴刻度密度
@@ -70,9 +76,13 @@ import pandas as pd  # 平滑处理
 # ========= 你项目里的配置和模型 =========
 from config import Config
 from models import CNNBranch, TransformerBranch, MambaBranch, _SVDDHead
+
 # ======================================
 
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
+
+
+# (DDP 工具函数 setup_ddp, cleanup_ddp 已移除)
 
 # ---------------- Utils ----------------
 def set_seed(seed: int = 42):
@@ -82,15 +92,19 @@ def set_seed(seed: int = 42):
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
 
+
 def ensure_dir(p: str):
     os.makedirs(p, exist_ok=True)
+
 
 def _downsample_idx(n: int, max_points: int) -> np.ndarray:
     if n <= max_points: return np.arange(n, dtype=int)
     return np.linspace(0, n - 1, num=max_points, dtype=int)
 
+
 def auto_tsne_perplexity(n_samples: int) -> int:
     return int(max(30, min(120, n_samples // 200)))
+
 
 # ---------- 统一输出目录与保存工具 ----------
 def _resolve_out_dir(cfg: Config) -> str:
@@ -99,8 +113,10 @@ def _resolve_out_dir(cfg: Config) -> str:
     ensure_dir(out_dir)
     return out_dir
 
+
 def _join(out_dir: str, name: str) -> str:
     return os.path.join(out_dir, name)
+
 
 def _savefig(out_dir: str, fname: str):
     path = _join(out_dir, fname)
@@ -108,19 +124,22 @@ def _savefig(out_dir: str, fname: str):
     plt.close()
     print(f"[SAVE] {path}")
 
+
 def _np_save(out_dir: str, fname: str, arr: np.ndarray):
     path = _join(out_dir, fname)
     np.save(path, arr)
     print(f"[SAVE] {path}")
+
 
 def _np_savez(out_dir: str, fname: str, **kwargs):
     path = _join(out_dir, fname)
     np.savez(path, **kwargs)
     print(f"[SAVE] {path}")
 
+
 # ---------------- IO ----------------
 def load_processed_windows(cfg: Config) -> np.ndarray:
-    path = os.path.join("npy/data__Ball_Screw_Hor._mV_g.npy")
+    path = os.path.join("npy/data__Ball_Screw_Hor._mV_g_LatterHalf.npy")
     if not os.path.exists(path):
         raise FileNotFoundError(f"Missing file: {path}. Please run preprocessing first.")
     x = np.load(path)
@@ -138,6 +157,7 @@ def load_processed_windows(cfg: Config) -> np.ndarray:
     print(f"[OK] Loaded windows: {x.shape} (N,1,L) dtype={x.dtype}")
     return x
 
+
 def load_optional_labels(cfg: Config) -> Optional[np.ndarray]:
     p = os.path.join(cfg.DATA_DIR, "labels.npy")
     if os.path.exists(p):
@@ -147,6 +167,7 @@ def load_optional_labels(cfg: Config) -> Optional[np.ndarray]:
     print("[INFO] No labels.npy found. Will run unsupervised visualization only.")
     return None
 
+
 # ---------------- 传统特征 & OCSVM 打分 ----------------
 def extract_traditional_features(windows: np.ndarray) -> np.ndarray:
     w = windows.squeeze(1)
@@ -155,10 +176,12 @@ def extract_traditional_features(windows: np.ndarray) -> np.ndarray:
     curt = kurtosis(w, axis=1, fisher=True, bias=False)
     return np.vstack([rms, peak, curt]).T.astype(np.float32)
 
+
 def ocsvm_scores(train_features: np.ndarray, all_features: np.ndarray, nu: float, gamma: float) -> np.ndarray:
     with threadpool_limits(limits=Config.BLAS_THREADS):
         oc = OneClassSVM(nu=nu, kernel="rbf", gamma=gamma).fit(train_features)
         return -oc.decision_function(all_features).astype(np.float32)
+
 
 # ---------------- 手写 DeepSVDD ----------------
 @torch.no_grad()
@@ -173,25 +196,31 @@ def _estimate_center(model: nn.Module, loader: DataLoader, device: torch.device)
     c[(c.abs() < eps)] = eps * c[(c.abs() < eps)].sign()
     return c.detach()
 
+
 def _plot_deepsvdd_training(loss_hist: List[float], R2_hist: List[float], tag: str, out_dir: str):
     epochs = np.arange(1, len(loss_hist) + 1)
 
     plt.figure(figsize=(10, 6))
     plt.plot(epochs, loss_hist, label="Loss")
-    plt.xlabel("Epoch"); plt.ylabel("Loss")
+    plt.xlabel("Epoch");
+    plt.ylabel("Loss")
     plt.title(f"DeepSVDD Training Loss - {tag}")
-    plt.grid(True, alpha=0.3); plt.legend()
+    plt.grid(True, alpha=0.3);
+    plt.legend()
     _savefig(out_dir, f"deepsvdd_{tag}_loss.png")
 
     plt.figure(figsize=(10, 6))
     plt.plot(epochs, R2_hist, label="R^2")
-    plt.xlabel("Epoch"); plt.ylabel("R^2")
+    plt.xlabel("Epoch");
+    plt.ylabel("R^2")
     plt.title(f"DeepSVDD Training Radius^2 - {tag}")
-    plt.grid(True, alpha=0.3); plt.legend()
+    plt.grid(True, alpha=0.3);
+    plt.legend()
     _savefig(out_dir, f"deepsvdd_{tag}_radius2.png")
 
     _np_save(out_dir, f"deepsvdd_{tag}_loss.npy", np.array(loss_hist, dtype=np.float32))
     _np_save(out_dir, f"deepsvdd_{tag}_radius2.npy", np.array(R2_hist, dtype=np.float32))
+
 
 def deep_svdd_scratch_scores(train_features: np.ndarray,
                              all_features: np.ndarray,
@@ -222,22 +251,27 @@ def deep_svdd_scratch_scores(train_features: np.ndarray,
 
     for ep in range(1, epochs + 1):
         model.train()
-        running = 0.0; n = 0; all_dist = []
+        running = 0.0;
+        n = 0;
+        all_dist = []
         for (xb,) in loader:
             opt.zero_grad(set_to_none=True)
             z = model(xb)
             d2 = ((z - c) ** 2).sum(dim=1)
             loss_hinge = torch.relu(d2 - R2)
             loss = R2 + (1.0 / max(nu, 1e-6)) * loss_hinge.mean()
-            loss.backward(); opt.step()
-            running += loss.item() * len(xb); n += len(xb)
+            loss.backward();
+            opt.step()
+            running += loss.item() * len(xb);
+            n += len(xb)
             all_dist.append(d2.detach())
         with torch.no_grad():
             d_all = torch.cat(all_dist, dim=0)
             q = torch.quantile(d_all, 1 - nu)
             R2 = q.clamp_min(0.0)
         loss_epoch = running / max(1, n)
-        loss_hist.append(float(loss_epoch)); R2_hist.append(float(R2.item()))
+        loss_hist.append(float(loss_epoch));
+        R2_hist.append(float(R2.item()))
         if (ep % 10 == 0) or (ep == epochs):
             print(f"[DeepSVDD-{tag}] Epoch {ep}/{epochs}  Loss={loss_epoch:.6f}  R^2={R2.item():.6f}")
 
@@ -249,6 +283,7 @@ def deep_svdd_scratch_scores(train_features: np.ndarray,
         d2_all = ((z_all - c) ** 2).sum(dim=1)
         scores = torch.relu(d2_all - R2) if return_outside_only else d2_all
     return scores.detach().cpu().numpy().astype(np.float32)
+
 
 # ---------------- 可视化 & 评测 ----------------
 def visualize_embedding(features: np.ndarray, title: str, labels: Optional[np.ndarray],
@@ -287,11 +322,13 @@ def visualize_embedding(features: np.ndarray, title: str, labels: Optional[np.nd
     cmap = 'tab10' if labels is not None else 'viridis'
     scatter_c = labels if labels is not None else np.arange(len(embed))
     plt.scatter(embed[:, 0], embed[:, 1], c=scatter_c, cmap=cmap, s=6)
-    cb = plt.colorbar(); cb.set_label("Class Label" if labels is not None else "Window Index")
+    cb = plt.colorbar();
+    cb.set_label("Class Label" if labels is not None else "Window Index")
     plt.title(f"{method.upper()} (cosine) - {title}")
     plt.grid(True, alpha=0.3)
     out = f"{method}_{title.replace(' ', '_')}.png"
     _savefig(out_dir, out)
+
 
 def quantitative_scores(features: np.ndarray, labels: Optional[np.ndarray], title: str) -> Dict[str, Any]:
     feats_std = StandardScaler().fit_transform(features)
@@ -313,9 +350,11 @@ def quantitative_scores(features: np.ndarray, labels: Optional[np.ndarray], titl
             metrics["NMI"] = float(NMI(labels, pred))
             metrics["ARI"] = float(ARI(labels, pred))
             metrics["Silhouette_cos"] = float(silhouette_score(feats_std, labels, metric="cosine"))
-        print(f"[{title}] kNN Acc: {metrics['kNN_Acc']*100:.2f}% | NMI: {metrics['NMI']:.3f} | "
+        print(f"[{title}] kNN Acc: {metrics['kNN_Acc'] * 100:.2f}% | NMI: {metrics['NMI']:.3f} | "
               f"ARI: {metrics['ARI']:.3f} | Silhouette: {metrics['Silhouette_cos']:.3f}")
     return metrics
+
+
 # --------- 统一结果曲线绘制（去掉“HI”） ----------
 def plot_scores_per_method(scores: Dict[str, np.ndarray], n_train_samples: int,
                            max_points: int, out_dir: str):
@@ -365,8 +404,10 @@ def plot_scores_per_method(scores: Dict[str, np.ndarray], n_train_samples: int,
                      f"Alarm @ {first_alarm}", ha='left', weight='bold')
 
         plt.title(f"Anomaly Score (Full Lifecycle) - {name}")
-        plt.xlabel("Window Index (Time Step)"); plt.ylabel("Anomaly Score")
-        plt.legend(); plt.grid(True, alpha=0.3)
+        plt.xlabel("Window Index (Time Step)");
+        plt.ylabel("Anomaly Score")
+        plt.legend();
+        plt.grid(True, alpha=0.3)
         _savefig(out_dir, f"{safe}_score_plot_full_lifecycle.png")
 
         # ======== 缩放图（小图） ========
@@ -391,7 +432,6 @@ def plot_scores_per_method(scores: Dict[str, np.ndarray], n_train_samples: int,
                 # 2) 控制刻度密度（最多 8 个主刻度）：
                 ax = plt.gca()
                 ax.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
-                # 如需固定步长，可改为：plt.xticks(np.arange(x_start_zoom, x_end_zoom, step=50))
                 # ==================================================
 
                 y_range_zoom = max(1e-6, np.max(y_smooth_zoom) - np.min(y_smooth_zoom))
@@ -400,9 +440,12 @@ def plot_scores_per_method(scores: Dict[str, np.ndarray], n_train_samples: int,
                          f"Alarm @ {first_alarm}", ha='left', weight='bold')
 
                 plt.title(f"Anomaly Score (Zoom around Alarm @ {first_alarm}) - {name}")
-                plt.xlabel("Window Index (Time Step)"); plt.ylabel("Anomaly Score")
-                plt.legend(); plt.grid(True, alpha=0.3)
+                plt.xlabel("Window Index (Time Step)");
+                plt.ylabel("Anomaly Score")
+                plt.legend();
+                plt.grid(True, alpha=0.3)
                 _savefig(out_dir, f"{safe}_score_plot_zoom_alarm.png")
+
 
 def plot_comparison_charts(scores: Dict[str, np.ndarray], metrics: Dict[str, Dict[str, float]],
                            labels: Optional[np.ndarray], feats_std_dict: Dict[str, np.ndarray],
@@ -412,8 +455,10 @@ def plot_comparison_charts(scores: Dict[str, np.ndarray], metrics: Dict[str, Dic
         idx = _downsample_idx(len(sc_data), max_points)
         plt.plot(idx, sc_data[idx], label=name, linewidth=2.0, alpha=0.9)
     plt.title("Anomaly Scores Comparison")
-    plt.xlabel("Window Index"); plt.ylabel("Anomaly Score")
-    plt.legend(); plt.grid(True, alpha=0.3)
+    plt.xlabel("Window Index");
+    plt.ylabel("Anomaly Score")
+    plt.legend();
+    plt.grid(True, alpha=0.3)
     _savefig(out_dir, "anomaly_scores_comparison.png")
 
     feature_methods = list(metrics.keys())
@@ -428,8 +473,11 @@ def plot_comparison_charts(scores: Dict[str, np.ndarray], metrics: Dict[str, Dic
                 label=m_key, edgecolor="black")
     plt.xticks(x, feature_methods, rotation=15)
     plt.title("Quantitative Comparison of Feature Extractors")
-    plt.ylabel("Score"); plt.legend(); plt.grid(True, axis='y', alpha=0.3)
+    plt.ylabel("Score");
+    plt.legend();
+    plt.grid(True, axis='y', alpha=0.3)
     _savefig(out_dir, "metrics_barplot_comparison.png")
+
 
 # ----------------———  OCSVM 超参优化  ———----------------
 def _evaluate_with_params(feats_std: np.ndarray, train_idx: np.ndarray, labels: Optional[np.ndarray],
@@ -450,25 +498,30 @@ def _evaluate_with_params(feats_std: np.ndarray, train_idx: np.ndarray, labels: 
     inlier_rate = (train_scores < np.quantile(train_scores, 1 - nu)).mean()
     penalty = -abs(inlier_rate - (1 - nu))
     spread = float(np.std(scores))
-    sep = float(np.mean(np.sort(scores)[:len(scores)//10]) - np.mean(np.sort(scores)[-len(scores)//10:]))
+    sep = float(np.mean(np.sort(scores)[:len(scores) // 10]) - np.mean(np.sort(scores)[-len(scores) // 10:]))
     return float(0.6 * spread + 0.3 * (-sep) + 0.1 * penalty)
+
 
 def plot_convergence(best_hist: List[float], method: str, tag: str, out_dir: str):
     xs = np.arange(1, len(best_hist) + 1)
     plt.figure(figsize=(8, 5))
     plt.plot(xs, best_hist, linewidth=2.0)
-    plt.xlabel("Iteration / Eval"); plt.ylabel("Best Objective")
+    plt.xlabel("Iteration / Eval");
+    plt.ylabel("Best Objective")
     plt.title(f"{method.upper()} Convergence - {tag}")
     plt.grid(True, alpha=0.3)
     _savefig(out_dir, f"convergence_{method}_{tag}.png")
 
+
 def _objective_supervised(params: np.ndarray, feats_std: np.ndarray, train_idx: np.ndarray,
                           labels: Optional[np.ndarray], use_auprc: bool) -> float:
-    nu = float(params[0]); log10_g = float(params[1])
+    nu = float(params[0]);
+    log10_g = float(params[1])
     nu = np.clip(nu, *Config.OCSVM_BOUNDS["nu"])
     log10_g = np.clip(log10_g, *Config.OCSVM_BOUNDS["log10_gamma"])
     gamma = 10.0 ** log10_g
     return _evaluate_with_params(feats_std, train_idx, labels, nu, gamma, use_auprc)
+
 
 def _opt_pso(feats_std: np.ndarray, train_idx: np.ndarray, labels: Optional[np.ndarray],
              tag: str, use_auprc: bool, out_dir: str):
@@ -483,7 +536,8 @@ def _opt_pso(feats_std: np.ndarray, train_idx: np.ndarray, labels: Optional[np.n
     pbest = X.copy()
     pbest_val = np.array([_objective_supervised(x, feats_std, train_idx, labels, use_auprc) for x in X])
     g_idx = int(np.argmax(pbest_val))
-    gbest = pbest[g_idx].copy(); gbest_val = pbest_val[g_idx]
+    gbest = pbest[g_idx].copy();
+    gbest_val = pbest_val[g_idx]
     best_hist = [float(gbest_val)]
 
     for _ in range(I):
@@ -492,13 +546,16 @@ def _opt_pso(feats_std: np.ndarray, train_idx: np.ndarray, labels: Optional[np.n
         X = np.clip(X + V, lb, ub)
         vals = np.array([_objective_supervised(x, feats_std, train_idx, labels, use_auprc) for x in X])
         improved = vals > pbest_val
-        pbest[improved] = X[improved]; pbest_val[improved] = vals[improved]
+        pbest[improved] = X[improved];
+        pbest_val[improved] = vals[improved]
         g_idx = int(np.argmax(pbest_val))
         if pbest_val[g_idx] > gbest_val:
-            gbest = pbest[g_idx].copy(); gbest_val = pbest_val[g_idx]
+            gbest = pbest[g_idx].copy();
+            gbest_val = pbest_val[g_idx]
         best_hist.append(float(gbest_val))
     plot_convergence(best_hist, "pso", tag, out_dir)
     return {"nu": float(gbest[0]), "gamma": float(10.0 ** gbest[1]), "obj": float(gbest_val)}, best_hist
+
 
 def _opt_de(feats_std: np.ndarray, train_idx: np.ndarray, labels: Optional[np.ndarray],
             tag: str, use_auprc: bool, out_dir: str):
@@ -509,7 +566,9 @@ def _opt_de(feats_std: np.ndarray, train_idx: np.ndarray, labels: Optional[np.nd
 
     pop = np.random.uniform(lb, ub, size=(POP, 2))
     fitness = np.array([_objective_supervised(ind, feats_std, train_idx, labels, use_auprc) for ind in pop])
-    best_idx = int(np.argmax(fitness)); best = pop[best_idx].copy(); best_val = fitness[best_idx]
+    best_idx = int(np.argmax(fitness));
+    best = pop[best_idx].copy();
+    best_val = fitness[best_idx]
     best_hist = [float(best_val)]
 
     for _ in range(ITERS):
@@ -521,18 +580,22 @@ def _opt_de(feats_std: np.ndarray, train_idx: np.ndarray, labels: Optional[np.nd
             trial = np.where(cross, mutant, pop[i])
             val = _objective_supervised(trial, feats_std, train_idx, labels, use_auprc)
             if val > fitness[i]:
-                pop[i] = trial; fitness[i] = val
+                pop[i] = trial;
+                fitness[i] = val
                 if val > best_val:
-                    best = trial.copy(); best_val = val
+                    best = trial.copy();
+                    best_val = val
         best_hist.append(float(best_val))
     plot_convergence(best_hist, "de", tag, out_dir)
     return {"nu": float(best[0]), "gamma": float(10.0 ** best[1]), "obj": float(best_val)}, best_hist
+
 
 def _expected_improvement(mu: np.ndarray, sigma: np.ndarray, best: float, xi: float = 0.01) -> np.ndarray:
     from scipy.stats import norm
     sigma = np.maximum(sigma, 1e-9)
     Z = (mu - best - xi) / sigma
     return (mu - best - xi) * norm.cdf(Z) + sigma * norm.pdf(Z)
+
 
 def _opt_bayes(feats_std: np.ndarray, train_idx: np.ndarray, labels: Optional[np.ndarray],
                tag: str, use_auprc: bool, out_dir: str):
@@ -567,11 +630,96 @@ def _opt_bayes(feats_std: np.ndarray, train_idx: np.ndarray, labels: Optional[np
         ei = _expected_improvement(mu, sigma, np.max(y_obs))
         x_next = cand[int(np.argmax(ei))]
         y_next = _objective_supervised(x_next, feats_std, train_idx, labels, use_auprc)
-        X_obs = np.vstack([X_obs, x_next]); y_obs = np.append(y_obs, y_next)
+        X_obs = np.vstack([X_obs, x_next]);
+        y_obs = np.append(y_obs, y_next)
         best_hist.append(float(np.max(y_obs)))
-    best_idx = int(np.argmax(y_obs)); best = X_obs[best_idx]
+    best_idx = int(np.argmax(y_obs));
+    best = X_obs[best_idx]
     plot_convergence(best_hist, "bayes", tag, out_dir)
     return {"nu": float(best[0]), "gamma": float(10.0 ** best[1]), "obj": float(np.max(y_obs))}, best_hist
+
+
+# (新增：麻雀搜索算法)
+def _opt_ssa(feats_std: np.ndarray, train_idx: np.ndarray, labels: Optional[np.ndarray],
+             tag: str, use_auprc: bool, out_dir: str):
+    """麻雀搜索算法 (SSA) 优化"""
+    np.random.seed(Config.SEED)
+    lb = np.array([Config.OCSVM_BOUNDS["nu"][0], Config.OCSVM_BOUNDS["log10_gamma"][0]], dtype=float)
+    ub = np.array([Config.OCSVM_BOUNDS["nu"][1], Config.OCSVM_BOUNDS["log10_gamma"][1]], dtype=float)
+    POP, ITERS = Config.SSA_POP, Config.SSA_ITERS
+    PD_R, SD_R, ST = Config.SSA_PD_RATIO, Config.SSA_SD_RATIO, Config.SSA_ST
+    D = 2  # 维度 (nu, log10_gamma)
+
+    n_pd = int(POP * PD_R)  # 发现者数量
+    n_sd = int(POP * SD_R)  # 警戒者数量
+
+    X = np.random.uniform(lb, ub, size=(POP, D))
+    fitness = np.array([_objective_supervised(ind, feats_std, train_idx, labels, use_auprc) for ind in X])
+
+    gbest = X[np.argmax(fitness)].copy()
+    gbest_val = np.max(fitness)
+    best_hist = [float(gbest_val)]
+
+    for t in range(ITERS):
+        # 1. 按适应度排序
+        sort_idx = np.argsort(fitness)[::-1]  # 降序，最优的在前
+        X_sorted = X[sort_idx]
+        fitness_sorted = fitness[sort_idx]
+
+        gbest_t = X_sorted[0].copy()
+        gbest_val_t = fitness_sorted[0]
+        if gbest_val_t > gbest_val:
+            gbest_val = gbest_val_t
+            gbest = gbest_t.copy()
+
+        # 2. 发现者（生产者）更新
+        R2 = np.random.rand()
+        for i in range(n_pd):
+            alpha = np.random.rand(D)
+            if R2 < ST:
+                # 预警值较低，安全，广泛搜索
+                X_sorted[i] = X_sorted[i] * (1.0 + alpha * 0.5)  # 简单放大
+            else:
+                # 预警值高，危险，随机飞
+                X_sorted[i] = X_sorted[i] + np.random.randn(D) * 0.1
+
+        # 3. 追随者（拾食者）更新
+        for i in range(n_pd, POP):
+            if i > (POP - n_pd) // 2 + n_pd:
+                # 适应度差的追随者（饥饿），随机飞
+                X_sorted[i] = np.random.uniform(lb, ub, size=D)
+            else:
+                # 适应度好的追随者，靠近最优发现者
+                A = np.ones(D);
+                A[np.random.rand(D) > 0.5] = -1.0
+                X_sorted[i] = gbest_t + np.abs(X_sorted[i] - gbest_t) * A * 0.5
+
+        # 4. 警戒者更新
+        sd_indices = np.random.choice(POP, n_sd, replace=False)
+        for i in sd_indices:
+            f_i = fitness_sorted[i]
+            if f_i > gbest_val_t:
+                # 处在最优位置，靠近
+                X_sorted[i] = gbest_t + np.random.randn(D) * np.abs(X_sorted[i] - gbest_t)
+            elif f_i == gbest_val_t:
+                # 在最优位置上（防止聚集），小扰动
+                K = np.random.uniform(-1, 1)
+                X_sorted[i] = X_sorted[i] + K * (np.abs(X_sorted[i] - X_sorted[-1]) / (f_i - fitness_sorted[-1] + 1e-6))
+
+        # 边界处理和重新评估
+        X = np.clip(X_sorted, lb, ub)
+        fitness = np.array([_objective_supervised(ind, feats_std, train_idx, labels, use_auprc) for ind in X])
+
+        # 更新全局最优
+        best_idx_t = np.argmax(fitness)
+        if fitness[best_idx_t] > gbest_val:
+            gbest_val = fitness[best_idx_t]
+            gbest = X[best_idx_t].copy()
+        best_hist.append(float(gbest_val))
+
+    plot_convergence(best_hist, "ssa", tag, out_dir)
+    return {"nu": float(gbest[0]), "gamma": float(10.0 ** gbest[1]), "obj": float(gbest_val)}, best_hist
+
 
 def optimize_ocsvm_hyperparams(feats_std: np.ndarray, train_idx: np.ndarray,
                                labels: Optional[np.ndarray], tag: str,
@@ -584,58 +732,113 @@ def optimize_ocsvm_hyperparams(feats_std: np.ndarray, train_idx: np.ndarray,
         best, _ = _opt_de(feats_std, train_idx, labels, tag, use_auprc, out_dir)
     elif method == "bayes":
         best, _ = _opt_bayes(feats_std, train_idx, labels, tag, use_auprc, out_dir)
+    elif method == "ssa":  # <<< (新增：注册 SSA 算法)
+        best, _ = _opt_ssa(feats_std, train_idx, labels, tag, use_auprc, out_dir)
     else:
         raise ValueError(f"Unknown method: {method}")
-    print(f"[OCSVM-OPT-{method.upper()}-{tag}] best: nu={best['nu']:.4f}, gamma={best['gamma']:.6f}, obj={best['obj']:.6f}")
+    print(
+        f"[OCSVM-OPT-{method.upper()}-{tag}] best: nu={best['nu']:.4f}, gamma={best['gamma']:.6f}, obj={best['obj']:.6f}")
     return best
 
-# ---------------- 训练 & 特征抽取 ----------------
+
+# ---------------- 训练 & 特征抽取 (恢复为单 GPU) ----------------
 def build_scheduler(optimizer, cfg: Config, steps_per_epoch: int):
     return torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimizer, T_0=max(1, steps_per_epoch), T_mult=2)
 
-def train_feature_extractor(model: nn.Module, windows: np.ndarray, cfg: Config, epochs: int, title: str) -> nn.Module:
+
+def train_feature_extractor(model: nn.Module,
+                            windows: np.ndarray,
+                            cfg: Config,
+                            epochs: int,
+                            title: str
+                            ) -> nn.Module:  # <-- 返回训练好的模型
+    """
+    (已恢复) 原始的单 GPU 训练函数。
+    """
     if epochs <= 0:
         print(f"[INFO] Skip training {title} (epochs<=0).")
         return model
-    device = torch.device(cfg.DEVICE); model.to(device)
+
+    device = torch.device(cfg.DEVICE);
+    model.to(device)
+
     ntr = max(1, int(len(windows) * 0.2))
-    loader = DataLoader(TensorDataset(torch.from_numpy(windows[:ntr])), batch_size=cfg.BATCH_SIZE, shuffle=True,
-                        drop_last=True)
+
+    # (已恢复) 原始的 DataLoader
+    dataset = TensorDataset(torch.from_numpy(windows[:ntr]))
+    loader = DataLoader(
+        dataset,
+        batch_size=cfg.BATCH_SIZE,
+        shuffle=True,
+        num_workers=4,
+        pin_memory=True,
+        drop_last=True
+    )
+
     opt = optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=cfg.LR, weight_decay=cfg.WEIGHT_DECAY)
     scaler = torch.cuda.amp.GradScaler(enabled=(cfg.USE_AMP and device.type == "cuda"))
     sched = build_scheduler(opt, cfg, steps_per_epoch=len(loader))
+
     with torch.no_grad():
         model.eval()
-        center = model(torch.from_numpy(windows[:cfg.BATCH_SIZE]).to(device)).mean(dim=0).detach()
-    model.train()
+        center_data = torch.from_numpy(windows[:cfg.BATCH_SIZE]).to(device)
+        # (已恢复) LazyLinear 在这里第一次调用时自动初始化
+        center = model(center_data).mean(dim=0).detach()
+
+    model.train()  # 确保在循环开始前是训练模式
+
     for ep in range(1, epochs + 1):
+        model.train()
+
         total_loss = 0.0
         for (inp,) in loader:
-            inp = inp.to(device, non_blocking=True)
+            inp = inp.to(device, non_blocking=True)  # non_blocking=True 配合 pin_memory
             opt.zero_grad(set_to_none=True)
             with torch.cuda.amp.autocast(enabled=(cfg.USE_AMP and device.type == "cuda")):
                 out = model(inp)
                 loss = ((out - center) ** 2).sum(dim=1).mean()
-            loss.backward()
+
+            scaler.scale(loss).backward()
+
             if cfg.GRAD_CLIP_NORM and cfg.GRAD_CLIP_NORM > 0:
+                scaler.unscale_(opt)  # Unscale before clipping
                 torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.GRAD_CLIP_NORM)
-            opt.step()
+
+            scaler.step(opt)
+            scaler.update()
+
             if sched is not None: sched.step()
             total_loss += loss.item()
+
         avg = total_loss / max(1, len(loader))
+
+        # (已恢复) 直接打印
         if (ep % 10 == 0) or (ep == epochs):
             print(f"[Train-{title}] Epoch {ep}/{epochs}   Loss: {avg:.6f}")
-    return model
+
+    return model  # <-- 返回训练好的模型
+
 
 @torch.no_grad()
 def extract_deep_features(model: nn.Module, x_all: torch.Tensor, cfg: Config) -> np.ndarray:
+    """
+    (已恢复) 原始的单 GPU 特征提取函数。
+    """
     model.eval().to(cfg.DEVICE)
     feats = []
-    for i in range(0, len(x_all), cfg.BATCH_SIZE):
-        feats.append(model(x_all[i:i + cfg.BATCH_SIZE].to(cfg.DEVICE)).cpu())
+
+    # 使用 cfg.BATCH_SIZE，或者更大的推理 batch size
+    infer_batch_size = cfg.BATCH_SIZE * 4
+    print(f"[Inference] Extracting features using batch size {infer_batch_size}...")
+
+    for i in range(0, len(x_all), infer_batch_size):
+        batch = x_all[i:i + infer_batch_size].to(cfg.DEVICE)
+        feats.append(model(batch).cpu())
+
     return torch.cat(feats, dim=0).numpy().astype(np.float32)
 
-# ---------------- Main ----------------
+
+# ---------------- Main (恢复为单进程) ----------------
 if __name__ == "__main__":
     cfg = Config()
     set_seed(cfg.SEED)
@@ -674,8 +877,11 @@ if __name__ == "__main__":
 
     # === CNN ===
     print(f"\n=== Branch: CNN-only (epochs={cfg.EPOCHS_CNN}) ===")
-    model_cnn = train_feature_extractor(CNNBranch(cfg), windows, cfg, epochs=cfg.EPOCHS_CNN, title="CNN")
+    # (已恢复) 串行训练和推理
+    model_cnn_base = CNNBranch(cfg)
+    model_cnn = train_feature_extractor(model_cnn_base, windows, cfg, epochs=cfg.EPOCHS_CNN, title="CNN")
     feats_cnn = extract_deep_features(model_cnn, x_all, cfg)
+
     feats_cnn_std = StandardScaler().fit_transform(feats_cnn)
     best_c = optimize_ocsvm_hyperparams(feats_cnn_std, train_idx, labels, tag="CNN",
                                         method=Config.OCSVM_OPT_METHOD, out_dir=out_dir)
@@ -693,6 +899,7 @@ if __name__ == "__main__":
     feats_std_dict["CNN"] = feats_cnn_std
     if labels is not None:
         from sklearn.linear_model import LogisticRegression
+
         feats_std = feats_cnn_std
         X_tr, X_te, y_tr, y_te = train_test_split(feats_std, labels, test_size=0.5, random_state=Config.SEED,
                                                   stratify=labels)
@@ -704,8 +911,11 @@ if __name__ == "__main__":
 
     # === Transformer ===
     print(f"\n=== Branch: Transformer-only (epochs={cfg.EPOCHS_TFM}) ===")
-    model_tfm = train_feature_extractor(TransformerBranch(cfg), windows, cfg, epochs=cfg.EPOCHS_TFM, title="TFM")
+    # (已恢复) 串行训练和推理
+    model_tfm_base = TransformerBranch(cfg)
+    model_tfm = train_feature_extractor(model_tfm_base, windows, cfg, epochs=cfg.EPOCHS_TFM, title="TFM")
     feats_tfm = extract_deep_features(model_tfm, x_all, cfg)
+
     feats_tfm_std = StandardScaler().fit_transform(feats_tfm)
     best_tfm = optimize_ocsvm_hyperparams(feats_tfm_std, train_idx, labels, tag="Transformer",
                                           method=Config.OCSVM_OPT_METHOD, out_dir=out_dir)
@@ -725,12 +935,45 @@ if __name__ == "__main__":
 
     # === Mamba ===
     print(f"\n=== Branch: Mamba-only (epochs={cfg.EPOCHS_MMB}) ===")
-    model_mmb = train_feature_extractor(MambaBranch(cfg), windows, cfg, epochs=cfg.EPOCHS_MMB, title="Mamba")
+    # (已恢复) 串行训练和推理
+    model_mmb_base = MambaBranch(cfg)
+    model_mmb = train_feature_extractor(model_mmb_base, windows, cfg, epochs=cfg.EPOCHS_MMB, title="Mamba")
     feats_mmb = extract_deep_features(model_mmb, x_all, cfg)
+
     feats_mmb_std = StandardScaler().fit_transform(feats_mmb)
-    best_m = optimize_ocsvm_hyperparams(feats_mmb_std, train_idx, labels, tag="Mamba",
-                                        method=Config.OCSVM_OPT_METHOD, out_dir=out_dir)
-    all_scores["Mamba-OCSVM(best)"] = ocsvm_scores(feats_mmb_std[:ntr], feats_mmb_std, best_m["nu"], best_m["gamma"])
+
+    # =========== OCSVM 优化算法对比（针对 Mamba 特征） ===========
+    print(f"\n--- [Mamba] Comparing OCSVM Optimization Methods ---")
+    opt_methods_to_compare = ["pso", "de", "bayes", "ssa"]
+    best_params_for_scoring = None
+    default_method = Config.OCSVM_OPT_METHOD.lower()
+
+    for method in opt_methods_to_compare:
+        print(f"--- [Mamba] Running {method.upper()} Optimization ---")
+        # 标签（tag）用于区分不同算法的收敛图
+        current_best_params = optimize_ocsvm_hyperparams(
+            feats_mmb_std, train_idx, labels,
+            tag=f"Mamba_{method.upper()}",  # 例如: Mamba_PSO, Mamba_DE
+            method=method,
+            out_dir=out_dir
+        )
+        # 我们将使用在 config.py 中设定的默认方法的参数来进行后续打分
+        if method == default_method:
+            best_params_for_scoring = current_best_params
+
+    # 如果默认方法不在对比列表中，则使用最后一个方法的结果
+    if best_params_for_scoring is None:
+        print(f"[WARN] Default method '{default_method}' not in comparison list. Using last result for scoring.")
+        # (确保 current_best_params 在循环后仍然可用，它是最后一次循环的结果)
+        best_params_for_scoring = current_best_params
+
+    print(f"--- [Mamba] Using {default_method.upper()} params for final score ---")
+    all_scores["Mamba-OCSVM(best)"] = ocsvm_scores(
+        feats_mmb_std[:ntr], feats_mmb_std,
+        best_params_for_scoring["nu"], best_params_for_scoring["gamma"]
+    )
+    # ======================= 对比结束 =======================
+
     if cfg.USE_DEEP_SVDD:
         svdd_deep = deep_svdd_scratch_scores(
             feats_mmb_std[:ntr], feats_mmb_std, nu=cfg.NU, epochs=cfg.DEEP_SVDD_EPOCHS, lr=cfg.DEEP_SVDD_LR,
